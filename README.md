@@ -1,213 +1,108 @@
-# 🏥 BookYourDoctor API
+# BookYourDoctor API
 
-BookYourDoctor is a **RESTful Web API** built with **ASP.NET Core** that enables patients to book appointments with doctors, manage schedules, and complete secure online payments using **Paymob**.
+A RESTful API for booking doctor appointments with online payment, built with **ASP.NET Core (.NET 8)**. Patients browse doctors and their available slots, book an appointment, and pay for it through **Paymob**. Doctors manage their profile and slots.
 
-The project is designed and implemented following **Clean Architecture** and **Clean Code principles**, making it scalable, maintainable, and easy to understand for both developers and technical reviewers.
+## Features
 
----
+- **Authentication:** registration and login with ASP.NET Core Identity and JWT bearer tokens, plus an email availability check.
+- **Specialties:** create, read, update and delete.
+- **Doctors:** create and edit a doctor profile (specialty, bio, session price) linked to a user account, and manage available time slots (add, edit, delete, list).
+- **Appointments:** book a slot, list appointments per doctor or per patient, change status (`Pending`, `Confirmed`, `Cancelled`) and cancel.
+- **Payments with Paymob:** generate a checkout link for an appointment using the Paymob Intention API and Unified Checkout. Every attempt is stored as a `PaymentTransaction` (`Pending`, `Success`, `Failed`), and a successful payment confirms the appointment.
 
-## 🚀 Project Overview
+## Payment flow
 
-The system handles the complete medical booking lifecycle:
+1. The patient books a slot, and the appointment is created as `Pending`.
+2. The patient calls `POST /api/Payment/GetPaymentLink/{appointmentId}` with a JWT.
+3. The API creates a Paymob payment intention for the doctor's session price (EGP) using the Paymob secret key on the server, saves a `Pending` transaction, and returns the checkout URL.
+4. The patient pays on Paymob's hosted checkout page.
+5. Paymob calls `GET /api/PaymobWebhook/callback` with the result. The transaction is marked `Success` or `Failed`, and a successful payment sets the appointment to `Confirmed`.
 
-* User registration & authentication (Doctor / Patient)
-* Specialty management
-* Doctor profile & schedule (slots) management
-* Appointment booking, updating, and cancellation
-* Secure online payment using **Paymob**
-* Automatic payment confirmation via **Paymob Webhook**
+## Tech stack
 
----
+| Area | Technology |
+| --- | --- |
+| Framework | ASP.NET Core Web API, .NET 8 |
+| Database | SQL Server, Entity Framework Core 8 (code first, migrations) |
+| Auth | ASP.NET Core Identity, JWT Bearer |
+| Payments | Paymob (Intention API, Unified Checkout) |
+| Mapping | AutoMapper |
+| Docs | Swagger / OpenAPI (Swashbuckle) |
 
-## 🧱 Architecture
-
-This project follows **Clean Architecture**, ensuring a clear separation of concerns:
-
-
-### Why Clean Architecture?
-
-* High testability
-* Loose coupling
-* Easy maintenance & scalability
-* Clear business logic separation
-
----
-
-## 🔐 Authentication & Authorization
-
-* Implemented using **ASP.NET Identity**
-* JWT-based authentication
-* Users register and login without initially choosing a role
-* Role behavior (Doctor / Patient) is determined by user actions
-
----
-
-## 🧠 System Scenario (Business Flow)
-
-### 1️⃣ User Registration & Login
-
-* Any user can register using `/api/Authentication/register`
-* User logs in and receives a **JWT Token**
-
----
-
-### 2️⃣ Specialty Management
-
-* Admin or authorized user can:
-
-  * Add specialty
-  * Update specialty
-  * Delete specialty
-  * Get specialty by ID
-
-Endpoints are available under:
+## Architecture
 
 ```
-/api/Specialty
+BookYourDoctor/        Host: Program.cs, configuration, DI setup
+Presentation/          API controllers
+Service/               Business logic, Paymob integration, specifications
+ServiceAbestraction/   Service interfaces
+Domain/                Entities and repository / unit of work / specification contracts
+Persistanse/           EF Core contexts, migrations, generic repository, unit of work
+Shared/                DTOs (including Paymob request / response models)
 ```
 
----
+Patterns used: Repository, Unit of Work, Specification, dependency injection, DTOs with AutoMapper.
 
-### 3️⃣ Doctor Flow
+User accounts live in a separate Identity database. `Doctor` stores the user's id as a plain column (no foreign key), and the service layer combines doctors with their user names when returning data.
 
-If a user chooses to become a **Doctor**:
+## Getting started
 
-* Add doctor profile
-* Assign specialty
-* Manage available slots:
+**Prerequisites:** .NET 8 SDK, SQL Server, the EF Core CLI (`dotnet tool install --global dotnet-ef`), and a Paymob account in test mode.
 
-  * Add slot
-  * Edit slot
-  * Delete slot
-  * View slots
-
-Doctor-related endpoints:
-
-```
-/api/Doctor
+```bash
+git clone https://github.com/Mo7sensaber/BookYourDoctor.git
+cd BookYourDoctor
 ```
 
----
+Keep secrets out of the repo with user-secrets:
 
-### 4️⃣ Patient Flow
-
-A patient can:
-
-* View doctors
-* View doctor available slots
-* Book an appointment
-* Update appointment status
-* Cancel appointment
-* View all appointments
-
-Appointment endpoints:
-
-```
-/api/Appointment
+```bash
+dotnet user-secrets init --project BookYourDoctor
+dotnet user-secrets set "JWT:SecretKey" "<your-long-random-secret>" --project BookYourDoctor
+dotnet user-secrets set "PaymobSettings:SecretKey" "<paymob-secret-key>" --project BookYourDoctor
+dotnet user-secrets set "PaymobSettings:PublicKey" "<paymob-public-key>" --project BookYourDoctor
+dotnet user-secrets set "PaymobSettings:IntegrationId" "<paymob-integration-id>" --project BookYourDoctor
 ```
 
----
+Default connection strings are in `BookYourDoctor/appsettings.json` (SQL Server on `.` with Windows authentication). Create both databases from the migrations:
 
-### 5️⃣ Payment Flow (Paymob Integration)
-
-After booking an appointment:
-
-1. Patient requests payment link using appointment ID
-2. API communicates with **Paymob**
-3. Paymob returns a secure payment URL
-4. Patient completes payment
-5. Paymob sends a **Webhook Callback**
-6. System verifies transaction and updates payment status
-
-Payment endpoints:
-
-```
-/api/Payment/GetPaymentLink/{appointmentId}
-/api/PaymobWebhook/callback
+```bash
+dotnet ef database update --project Persistanse --startup-project BookYourDoctor --context ContextBooking
+dotnet ef database update --project Persistanse --startup-project BookYourDoctor --context IdentityContext
 ```
 
-✔️ Payment status is saved automatically after successful verification
+Run the API:
 
----
+```bash
+dotnet run --project BookYourDoctor --launch-profile http
+```
 
-## 🔌 API Modules & Endpoints
+Swagger UI opens at `http://localhost:5179/swagger`. Register or log in, click **Authorize**, and enter `Bearer <token>`. Use Paymob's test credentials and test cards from the Paymob documentation to try the payment flow.
 
-> 📌 **Note**: All endpoint contracts, routes, and request/response DTOs are defined inside a **Shared Library**.
-> This ensures reusability, consistency, and clear separation between API layer and business logic.
+## API overview
 
-The API layer only consumes these shared definitions.
+| Module | Endpoints |
+| --- | --- |
+| Authentication | `POST /api/Authentication/register`, `POST /api/Authentication/login`, `GET /api/Authentication/emailexist?email=` |
+| Specialty | `GET /api/Specialty`, `GET /api/Specialty/GetSpecialtyById?id=`, `POST /api/Specialty`, `PUT /api/Specialty?id=`, `DELETE /api/Specialty?id=` |
+| Doctor | `GET /api/Doctor/GetAllDoctors`, `GET /api/Doctor/GetDoctorByID?id=`, `POST /api/Doctor/AddDoctor`, `POST /api/Doctor/EditDoctor`, `DELETE /api/Doctor/DeleteDoctor` |
+| Slots | `GET /api/Doctor/GetDoctorSlots?id=`, `POST /api/Doctor/AddDoctorSlot`, `POST /api/Doctor/EditDoctorSlot`, `DELETE /api/Doctor/DeleteDoctorSlot` |
+| Appointment | `POST /api/Appointment/CreateAppointment`, `GET /api/Appointment/GetAllAppointPerDoctor?doctorId=`, `GET /api/Appointment/GetAllAppointPerPatient?patientId=`, `PUT /api/Appointment/ChangeStatus`, `DELETE /api/Appointment/CancelAppointment` |
+| Payment | `POST /api/Payment/GetPaymentLink/{appointmentId}` (JWT required) |
+| Paymob callback | `GET /api/PaymobWebhook/callback` |
 
-### 🔑 Authentication
+Request and response shapes are documented in Swagger.
 
-* POST `/api/Authentication/register`
-* POST `/api/Authentication/login`
-* GET  `/api/Authentication/emailexist`
+## Current status and next steps
 
-### 🩺 Doctor
+- **Authorization:** JWT authentication is in place, but role-based authorization (admin, doctor, patient) is not enforced yet, except on the payment endpoint.
+- **Payment callbacks:** the callback updates the transaction from Paymob's response. Verifying Paymob's HMAC signature is the next step before this is used in production.
+- **Slots:** a slot can only be booked once (enforced by a unique constraint), but the `IsBooked` flag is not maintained yet.
+- No automated tests and no Docker setup yet.
 
-* GET    `/api/Doctor/GetAllDoctors`
-* POST   `/api/Doctor/AddDoctor`
-* GET    `/api/Doctor/GetDoctorByID`
-* POST   `/api/Doctor/EditDoctor`
-* DELETE `/api/Doctor/DeleteDoctor`
-* POST   `/api/Doctor/AddDoctorSlot`
-* POST   `/api/Doctor/EditDoctorSlot`
-* DELETE `/api/Doctor/DeleteDoctorSlot`
-* GET    `/api/Doctor/GetDoctorSlots`
+## Author
 
-### 📅 Appointment
+**Mohsen Saber**, Back-End Developer (ASP.NET Core)
 
-* POST   `/api/Appointment/CreateAppointment`
-* GET    `/api/Appointment/GetAllAppointPerDoctor`
-* GET    `/api/Appointment/GetAllAppointPerPatient`
-* PUT    `/api/Appointment/ChangeStatus`
-* DELETE `/api/Appointment/CancelAppointment`
-
-### 💳 Payment
-
-* POST `/api/Payment/GetPaymentLink/{appointmentId}`
-
-### 🔁 Paymob Webhook
-
-* GET `/api/PaymobWebhook/callback`
-
----
-
-## 🛠️ Technologies Used
-
-* **ASP.NET Core Web API**
-* **Entity Framework Core**
-* **SQL Server**
-* **ASP.NET Identity**
-* **JWT Authentication**
-* **Paymob Payment Gateway**
-* **Swagger / OpenAPI**
-* **Clean Architecture**
-* **Clean Code Principles**
-
----
-
-## 📌 Key Highlights
-
-✔ Real-world payment integration (Paymob)
-✔ Secure webhook handling
-✔ Role-independent authentication design
-✔ Clean & scalable architecture
-✔ Production-ready API structure
-
----
-
-## 👨‍💻 Author
-
-**Mohsen Saber**
-Backend Developer | ASP.NET Core
-
-🔗 GitHub: [https://github.com/Mo7sensaber](https://github.com/Mo7sensaber)
-
----
-
-## ⭐ Final Note
-
-This project reflects strong backend fundamentals, real-world payment integration, and professional API design principles. It is built to be easily extended, tested, and deployed in production environments.
-
-If you find this project helpful or impressive, feel free to ⭐ the repository.
+- LinkedIn: https://www.linkedin.com/in/mohsen-saber-4b04bb259
+- GitHub: https://github.com/Mo7sensaber
